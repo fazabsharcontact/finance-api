@@ -7,7 +7,7 @@ import (
 
 type Config struct {
 	AppPort     string
-	DatabaseUrl string
+	DatabaseURL string
 	JWTSecret   string
 }
 
@@ -29,7 +29,7 @@ func Load() (Config, error) {
 
 	return Config{
 		AppPort:     port,
-		DatabaseUrl: dbURL,
+		DatabaseURL: dbURL,
 		JWTSecret:   jwtSecret,
 	}, nil
 }
