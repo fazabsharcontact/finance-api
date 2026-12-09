@@ -21,6 +21,10 @@ type Claims struct {
 }
 
 func GenerateToken(secret string, userID int64, ttl time.Duration) (string, error) {
+	if strings.TrimSpace(secret) == "" {
+		return "", errors.New("jwt secret is empty")
+	}
+
 	now := time.Now()
 	claims := Claims{
 		UserID: userID,
@@ -30,12 +34,11 @@ func GenerateToken(secret string, userID int64, ttl time.Duration) (string, erro
 		},
 	}
 
-	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString([]byte(secret))
 	if err != nil {
-		return "", fmt.Errorf("GAGAL MENDATANGANI TOKEN: %w", err)
+		return "", fmt.Errorf("gagal menandatangani token: %w", err)
 	}
-
 	return signed, nil
 }
 

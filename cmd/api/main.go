@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	"encoding/json"
+	"finance-api/internal/middleware"
+
 	"finance-api/internal/config"
 	"finance-api/internal/database"
 	"finance-api/internal/handler"
@@ -33,6 +36,21 @@ func main() {
 	mux := http.NewServeMux()
 	healthHandler := handler.NewHealthHandler(pool)
 	mux.HandleFunc("GET /health", healthHandler.Check)
+
+	authHandler := handler.NewAuthHandler(pool, cfg.JWTSecret)
+	mux.HandleFunc("POST /auth/register", authHandler.Register)
+	mux.HandleFunc("POST /auth/login", authHandler.Login)
+
+	jwtMW := middleware.JWTAuth(cfg.JWTSecret)
+	mux.Handle("GET /auth/me", jwtMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userID, ok := middleware.UserIDFromContext(r.Context())
+		if !ok {
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"user_id": userID})
+	})))
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.AppPort,
