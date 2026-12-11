@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
+	_ "strconv"
 	"strings"
 	"time"
 
@@ -26,10 +26,10 @@ func NewTransactionHandler(db *pgxpool.Pool) *TransactionHandler {
 }
 
 type createTransactionRequest struct {
-	Type string `json:"type"`
-	Category string `json:"category"`
-	Amount int64 `json:"amount"`
-	Note string `json:"note"`
+	Type       string `json:"type"`
+	Category   string `json:"category"`
+	Amount     int64  `json:"amount"`
+	Note       string `json:"note"`
 	OccurredAt string `json:"occurred_at"`
 }
 
@@ -62,7 +62,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req createTransactionRequest
-	if err := json.NewDecoder(r.Body).Decode($req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json body"})
 		return
 	}
@@ -76,7 +76,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id req.Category == "" {
+	if req.Category == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "category is required"})
 		return
 	}
@@ -88,7 +88,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	occurredAt := time.Now().UTC()
 	if strings.TrimSpace(req.OccurredAt) != "" {
-		parsed, err := parseFlexibleTime((req.OccurredAt, false))
+		parsed, err := parseFlexibleTime(req.OccurredAt, false)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid occurred_at: " + err.Error()})
 			return
@@ -107,11 +107,11 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		RETURNING id, user_id, type, category, amount, note, occurred_at, created_at
 	`, userID, req.Type, req.Category, req.Amount, req.Note, occurredAt).Scan(
 		&tx.ID,
-		&tx.UserID
+		&tx.UserID,
 		&tx.Type,
 		&tx.Category,
-		&tx.Amount
-		&tx.Note
+		&tx.Amount,
+		&tx.Note,
 		&tx.OccurredAt,
 		&tx.CreatedAt,
 	)
@@ -193,14 +193,14 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item model.Transaction
 		if err := rows.Scan(
-			$item.ID,
-			$item.UserID,
-			$item.Type,
-			$item.Category,
-			$item.Amount,
-			$item.Note,
-			$item.OccurredAt,
-			$item.CreatedAt,
+			&item.ID,
+			&item.UserID,
+			&item.Type,
+			&item.Category,
+			&item.Amount,
+			&item.Note,
+			&item.OccurredAt,
+			&item.CreatedAt,
 		); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to scan transaction"})
 			return
@@ -208,13 +208,45 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error iterating transactions"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error iterating transactions"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":  items,
+		"count": len(items),
+	})
+}
+
+func (h *TransactionHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid transaction id"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	var deleteID int64
+	err = h.db.QueryRow(ctx, `
+		DELETE FROM transactions
+		WHERE id = $1 AND user_id = $2
+		RETURNING id
+	`, txID, userID).Scan(&deletedID)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "transaction not found"})
 			return
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{
-			"data": items,
-			"count": len(items),
-		})
-}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to delete transaction"})
+		return
+	}
 
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deleted": true,
+		"id":      deletedID,
+	})
+}
