@@ -90,7 +90,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.OccurredAt) != "" {
 		parsed, err := parseFlexibleTime((req.OccurredAt, false))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid occured_at: " + err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid occurred_at: " + err.Error()})
 			return
 		}
 
@@ -121,5 +121,100 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, tx)
+}
+
+func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	q := r.URL.Query()
+
+	conditions := []string{"user_id = $1"}
+	args := []any{userID}
+	argsIdx := 2
+
+	if txType := strings.ToLower(strings.TrimSpace(q.Get("type"))); txType != "" {
+		if txType != "income" && txType != "expense" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type must be 'income' or 'expense'"})
+			return
+		}
+
+		conditions = append(conditions, fmt.Sprintf("type = $%d", argIdx))
+		args = append(args, txType)
+		argIdx++
+	}
+
+	if fromRaw := q.Get("from"); strings.TrimSpace(fromRaw) != "" {
+		fromTime, err := parseFlexibleTime(fromRaw, false)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid 'from' date: " + err.Error()})
+			return
+		}
+
+		conditions = append(conditions, fmt.Sprintf("occurred_at >= $%d", argIdx))
+		args = append(args, fromTime)
+		argIdx++
+	}
+
+	if toRaw := q.Get("to"); strings.TrimSpace(toRaw) != "" {
+		toTime, err := parseFlexibleTime(toRaw, true)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid 'to' from date: " + err.Error()})
+			return
+		}
+
+		conditions = append(conditions, fmt.Sprintf("occurred_at <= $%d", argIdx))
+		args = append(args, toTime)
+		argIdx++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT id, user_id, type, category, amount, note, occurred_at, created_at
+		FROM transactions
+		WHERE %s
+		ORDER BY occurred_at DESC, id DESC
+	`, strings.Join(conditions, " AND "))
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	rows, err := h.db.Query(ctx, query, args...)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to query transactions"})
+		return
+	}
+
+	defer rows.Close()
+
+	items := make([]model.Transaction, 0)
+	for rows.Next() {
+		var item model.Transaction
+		if err := rows.Scan(
+			$item.ID,
+			$item.UserID,
+			$item.Type,
+			$item.Category,
+			$item.Amount,
+			$item.Note,
+			$item.OccurredAt,
+			$item.CreatedAt,
+		); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to scan transaction"})
+			return
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error iterating transactions"})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": items,
+			"count": len(items),
+		})
 }
 
