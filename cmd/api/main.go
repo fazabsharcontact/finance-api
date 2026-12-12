@@ -52,6 +52,11 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]any{"user_id": userID})
 	})))
 
+	txHandler := handler.NewTransactionHandler(pool)
+	mux.Handle("POST /transactions", jwtMW(http.HandlerFunc(txHandler.Create)))
+	mux.Handle("GET /transactions", jwtMW(http.HandlerFunc(txHandler.List)))
+	mux.Handle("DELETE /transactions/{id}", jwtMW(http.HandlerFunc(txHandler.Delete)))
+
 	srv := &http.Server{
 		Addr:         ":" + cfg.AppPort,
 		Handler:      mux,

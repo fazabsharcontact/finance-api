@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	_ "strconv"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,7 +134,7 @@ func (h *TransactionHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	conditions := []string{"user_id = $1"}
 	args := []any{userID}
-	argsIdx := 2
+	argIdx := 2
 
 	if txType := strings.ToLower(strings.TrimSpace(q.Get("type"))); txType != "" {
 		if txType != "income" && txType != "expense" {
@@ -225,10 +225,17 @@ func (h *TransactionHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	idStr := r.PathValue("id")
+	txID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || txID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid transaction id"})
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 
-	var deleteID int64
+	var deletedID int64
 	err = h.db.QueryRow(ctx, `
 		DELETE FROM transactions
 		WHERE id = $1 AND user_id = $2
