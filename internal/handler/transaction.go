@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -116,6 +117,7 @@ func (h *TransactionHandler) Create(w http.ResponseWriter, r *http.Request) {
 		&tx.CreatedAt,
 	)
 	if err != nil {
+		log.Printf("create transaction db error: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create transaction"})
 		return
 	}
