@@ -259,3 +259,47 @@ func (h *TransactionHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		"id":      deletedID,
 	})
 }
+
+func (h *TransactionHandler) Summary(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	q := r.URL.Query()
+	conditions := []string{"user_id = $1"}
+	args := []any{userID}
+	argIdx := 2
+
+	if fromRaw := q.Get("from"); strings.TrimSpace(fromRaw) != "" {
+		fromTime, err := parseFlexibleTime(fromRaw, false)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid 'from' date: " + err.Error()})
+			return
+		}
+
+		conditions = append(conditions, fmt.Sprintf("occurred_at <= $%d", argIdx))
+		args = append(args, fromTime)
+		argIdx++
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS total_income,
+			COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS total_expense
+		FROM transactions
+		WHERE %s
+	`, strings.Join(conditions, " AND "))
+
+	var res model.SummaryResponse
+	err := h.db.QueryRow(r.Context(), query, args...).Scan(&res.TotalIncome, &res.TotalExpense)
+	if err != nil {
+		log.Printf("summary db error: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to fetch summary"})
+		return
+	}
+
+	res.Balance = res.TotalIncome - res.TotalExpense
+	writeJSON(w, http.StatusOK, res)
+}

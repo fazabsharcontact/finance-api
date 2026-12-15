@@ -56,6 +56,7 @@ func main() {
 	mux.Handle("POST /transactions", jwtMW(http.HandlerFunc(txHandler.Create)))
 	mux.Handle("GET /transactions", jwtMW(http.HandlerFunc(txHandler.List)))
 	mux.Handle("DELETE /transactions/{id}", jwtMW(http.HandlerFunc(txHandler.Delete)))
+	mux.Handle("GET /summary", jwtMW(http.HandlerFunc(txHandler.Summary)))
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.AppPort,
